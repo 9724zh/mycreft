@@ -45,7 +45,7 @@
 
     .panel {
       padding: 9px 12px;
-      background: rgba(15, 25, 35, .82);
+      background: rgba(15, 25, 35, .84);
       border: 1px solid #6c8799;
       border-radius: 8px;
       pointer-events: auto;
@@ -71,10 +71,7 @@
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 18px;
-      height: 18px;
       transform: translate(-50%, -50%);
-      text-align: center;
       font-size: 22px;
       line-height: 18px;
       text-shadow: 0 1px 4px #000;
@@ -96,12 +93,19 @@
 
     #message {
       position: absolute;
-      top: 58px;
+      top: 82px;
       left: 50%;
       transform: translateX(-50%);
       padding: 7px 12px;
       background: rgba(15, 25, 35, .82);
       border-radius: 6px;
+      white-space: nowrap;
+    }
+
+    #status {
+      margin-top: 4px;
+      font-size: 12px;
+      color: #d8e3ea;
     }
 
     input[type="file"] { display: none; }
@@ -123,7 +127,7 @@
     <div id="topbar">
       <div class="panel">
         <h1>Mycreft</h1>
-        <div id="help">WASD: move · Space: jump · Click: mine · Right-click: place · 1–4: block</div>
+        <div>WASD: move · Space: jump · Left-click: mine · Right-click: build</div>
       </div>
 
       <div class="panel">
@@ -137,7 +141,7 @@
     </div>
 
     <div id="crosshair">+</div>
-    <div id="message">Choose a block, then click Enter World</div>
+    <div id="message">Select a block, then click Enter World</div>
 
     <div id="bottom">
       <div id="tools" class="panel">
@@ -163,7 +167,7 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 20, 52);
+    scene.fog = new THREE.Fog(0x87ceeb, 24, 55);
 
     const camera = new THREE.PerspectiveCamera(
       75,
@@ -196,14 +200,13 @@
     const center = new THREE.Vector2(0, 0);
     const reach = 6;
 
-    // World edits: "removed" or a placed block type.
     const edits = new Map();
     const blockMeshes = [];
     const blockRefs = new Map();
 
     const player = {
       x: 0,
-      y: 8,
+      y: 12,
       z: 0,
       vy: 0,
       grounded: false
@@ -218,39 +221,67 @@
 
     const keyOf = (x, y, z) => `${x},${y},${z}`;
 
+    // Deterministic pseudo-random value for a grid point.
+    function hash2D(x, z) {
+      let n = Math.imul(x, 374761393) + Math.imul(z, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+    }
+
+    // Smooth interpolation between deterministic grid values.
+    function smoothNoise(x, z, scale) {
+      const gx = x / scale;
+      const gz = z / scale;
+
+      const x0 = Math.floor(gx);
+      const z0 = Math.floor(gz);
+      const tx = gx - x0;
+      const tz = gz - z0;
+
+      const fade = t => t * t * (3 - 2 * t);
+      const fx = fade(tx);
+      const fz = fade(tz);
+
+      const a = hash2D(x0, z0);
+      const b = hash2D(x0 + 1, z0);
+      const c = hash2D(x0, z0 + 1);
+      const d = hash2D(x0 + 1, z0 + 1);
+
+      const top = a + (b - a) * fx;
+      const bottom = c + (d - c) * fx;
+      return top + (bottom - top) * fz;
+    }
+
+    // More than one noise scale gives broad hills plus smaller details.
     function terrainHeight(x, z) {
-      return Math.floor(
-        2 +
-        Math.sin(x * 0.23) * 1.2 +
-        Math.cos(z * 0.19) * 1.1 +
-        Math.sin((x + z) * 0.11) * 1.3
-      );
+      const broadHills = smoothNoise(x, z, 30) * 7;
+      const mediumHills = smoothNoise(x, z, 12) * 3;
+      const smallDetail = smoothNoise(x, z, 5) * 1.2;
+
+      return Math.floor(2 + broadHills + mediumHills + smallDetail);
     }
 
     function blockAt(x, y, z) {
       const key = keyOf(x, y, z);
+
       if (edits.has(key)) {
         const value = edits.get(key);
         return value === "removed" ? null : value;
       }
 
-      const surface = terrainHeight(x);
-      // Use z too, but keep the landscape smooth and gently rolling.
-      const height = Math.floor(
-        surface + Math.sin(z * 0.16 + x * 0.04) * 1.2
-      );
+      const surface = terrainHeight(x, z);
 
-      if (y > height || y < height - 3) return null;
-      if (y === height) return "grass";
-      if (y >= height - 2) return "dirt";
+      if (y > surface || y < surface - 3) return null;
+      if (y === surface) return "grass";
+      if (y >= surface - 2) return "dirt";
       return "stone";
     }
 
     function clearTerrain() {
       for (const mesh of blockMeshes) {
         scene.remove(mesh);
-        mesh.dispose?.();
       }
+
       blockMeshes.length = 0;
       blockRefs.clear();
     }
@@ -258,40 +289,52 @@
     function rebuildTerrain() {
       clearTerrain();
 
-      const cx = Math.floor(player.x);
-      const cz = Math.floor(player.z);
+      const centerX = Math.floor(player.x);
+      const centerZ = Math.floor(player.z);
       const radius = 14;
-      const grouped = { grass: [], dirt: [], stone: [], wood: [] };
 
-      for (let x = cx - radius; x <= cx + radius; x++) {
-        for (let z = cz - radius; z <= cz + radius; z++) {
-          const top = Math.floor(
-            terrainHeight(x) + Math.sin(z * 0.16 + x * 0.04) * 1.2
-          );
+      const grouped = {
+        grass: [],
+        dirt: [],
+        stone: [],
+        wood: []
+      };
 
-          for (let y = top - 3; y <= top; y++) {
+      // Generate terrain in the area around the player.
+      for (let x = centerX - radius; x <= centerX + radius; x++) {
+        for (let z = centerZ - radius; z <= centerZ + radius; z++) {
+          const surface = terrainHeight(x, z);
+
+          for (let y = surface - 3; y <= surface; y++) {
             const type = blockAt(x, y, z);
-            if (type) grouped[type].push({ x, y, z, key: keyOf(x, y, z) });
+
+            if (type) {
+              grouped[type].push({
+                x, y, z,
+                key: keyOf(x, y, z)
+              });
+            }
           }
         }
       }
 
-      // Add placed blocks within the visible area.
+      // Add placed blocks in the currently visible area.
       for (const [key, type] of edits) {
-        if (type === "removed") continue;
+        if (type === "removed" || !grouped[type]) continue;
+
         const [x, y, z] = key.split(",").map(Number);
 
         if (
-          Math.abs(x - cx) <= radius &&
-          Math.abs(z - cz) <= radius &&
-          grouped[type]
+          Math.abs(x - centerX) <= radius &&
+          Math.abs(z - centerZ) <= radius
         ) {
           grouped[type].push({ x, y, z, key });
         }
       }
 
+      // Batch blocks of each material into an InstancedMesh.
       for (const [type, blocks] of Object.entries(grouped)) {
-        if (!blocks.length) continue;
+        if (blocks.length === 0) continue;
 
         const mesh = new THREE.InstancedMesh(
           cubeGeometry,
@@ -302,6 +345,7 @@
         mesh.userData.blockRefs = blocks;
 
         const matrix = new THREE.Matrix4();
+
         blocks.forEach((block, index) => {
           matrix.makeTranslation(block.x, block.y, block.z);
           mesh.setMatrixAt(index, matrix);
@@ -322,23 +366,12 @@
     }
 
     function playerOverlapsBlock(x, y, z) {
-      const px = player.x;
-      const py = player.y;
-      const pz = player.z;
-
       return (
-        Math.abs(px - x) < 0.8 &&
-        py < y + 1.9 &&
-        py + 1.8 > y &&
-        Math.abs(pz - z) < 0.8
+        Math.abs(player.x - x) < 0.8 &&
+        player.y < y + 1.9 &&
+        player.y + 1.8 > y &&
+        Math.abs(player.z - z) < 0.8
       );
-    }
-
-    function groundAt(x, z) {
-      return Math.floor(
-        terrainHeight(Math.floor(x)) +
-        Math.sin(Math.floor(z) * 0.16 + Math.floor(x) * 0.04) * 1.2
-      ) + 0.5;
     }
 
     function getTarget() {
@@ -351,12 +384,16 @@
       const hit = getTarget();
       if (!hit || hit.instanceId === undefined) return;
 
-      const refs = blockRefs.get(hit.object.uuid);
-      const block = refs?.[hit.instanceId];
+      const blocks = blockRefs.get(hit.object.uuid);
+      const block = blocks?.[hit.instanceId];
       if (!block) return;
 
       edits.set(block.key, "removed");
-      dirtCount++;
+
+      if (blockAt(block.x, block.y - 1, block.z) === "dirt") {
+        dirtCount++;
+      }
+
       rebuildTerrain();
       updateMessage();
     }
@@ -365,8 +402,8 @@
       const hit = getTarget();
       if (!hit || hit.instanceId === undefined || !hit.face) return;
 
-      const refs = blockRefs.get(hit.object.uuid);
-      const block = refs?.[hit.instanceId];
+      const blocks = blockRefs.get(hit.object.uuid);
+      const block = blocks?.[hit.instanceId];
       if (!block) return;
 
       const normal = hit.face.normal
@@ -376,9 +413,7 @@
       const x = Math.round(block.x + normal.x);
       const y = Math.round(block.y + normal.y);
       const z = Math.round(block.z + normal.z);
-      const key = keyOf(x, y, z);
 
-      // No replacing existing blocks; no placing inside the player.
       if (blockAt(x, y, z)) return;
       if (playerOverlapsBlock(x, y, z)) return;
 
@@ -387,20 +422,28 @@
         return;
       }
 
-      edits.set(key, selectedBlock);
-      if (selectedBlock === "dirt") dirtCount--;
+      edits.set(keyOf(x, y, z), selectedBlock);
+
+      if (selectedBlock === "dirt") {
+        dirtCount--;
+      }
 
       rebuildTerrain();
       updateMessage();
     }
 
+    function groundAt(x, z) {
+      return terrainHeight(Math.floor(x), Math.floor(z)) + 0.5;
+    }
+
     function updateMessage() {
       message.textContent =
-        `Selected: ${selectedBlock} · Dirt inventory: ${dirtCount} · Click to mine, right-click to build`;
+        `Selected: ${selectedBlock} · Dirt: ${dirtCount} · Left-click: mine · Right-click: build`;
     }
 
     function showStatus(text) {
       status.textContent = text;
+
       setTimeout(() => {
         if (status.textContent === text) status.textContent = "";
       }, 3000);
@@ -410,7 +453,11 @@
       return {
         format: "mycreft-3d-save",
         version: 1,
-        player: { x: player.x, y: player.y, z: player.z },
+        player: {
+          x: player.x,
+          y: player.y,
+          z: player.z
+        },
         dirtCount,
         edits: Array.from(edits.entries())
       };
@@ -421,6 +468,7 @@
         [JSON.stringify(saveData(), null, 2)],
         { type: "application/json" }
       );
+
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
 
@@ -466,6 +514,7 @@
         }
 
         const [key, value] = entry;
+
         if (
           typeof key !== "string" ||
           !/^-?\d+,-?\d+,-?\d+$/.test(key) ||
@@ -478,7 +527,9 @@
       }
 
       edits.clear();
-      for (const [key, value] of nextEdits) edits.set(key, value);
+      for (const [key, value] of nextEdits) {
+        edits.set(key, value);
+      }
 
       player.x = data.player.x;
       player.y = data.player.y;
@@ -488,6 +539,7 @@
 
       lastChunkX = NaN;
       lastChunkZ = NaN;
+
       showStatus("World imported.");
     }
 
@@ -514,7 +566,6 @@
 
     document.querySelector("#paste").addEventListener("click", () => {
       const text = prompt("Paste Mycreft save JSON:");
-
       if (text === null) return;
 
       try {
@@ -527,9 +578,11 @@
     document.querySelectorAll("[data-block]").forEach(button => {
       button.addEventListener("click", () => {
         selectedBlock = button.dataset.block;
+
         document.querySelectorAll("[data-block]").forEach(item => {
           item.classList.toggle("selected", item === button);
         });
+
         updateMessage();
       });
     });
@@ -548,23 +601,31 @@
 
       yaw -= event.movementX * 0.002;
       pitch -= event.movementY * 0.002;
-      pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch));
+      pitch = Math.max(
+        -Math.PI / 2 + 0.05,
+        Math.min(Math.PI / 2 - 0.05, pitch)
+      );
     });
 
     document.addEventListener("mousedown", event => {
       if (document.pointerLockElement !== renderer.domElement) return;
+
       if (event.button === 0) mineBlock();
       if (event.button === 2) placeBlock();
     });
 
-    document.addEventListener("contextmenu", event => event.preventDefault());
+    document.addEventListener("contextmenu", event => {
+      event.preventDefault();
+    });
 
     const pressed = new Set();
 
     document.addEventListener("keydown", event => {
       pressed.add(event.code);
 
-      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
+      if (
+        ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)
+      ) {
         event.preventDefault();
       }
 
@@ -573,12 +634,14 @@
 
       if (number >= 1 && number <= 4) {
         selectedBlock = blockNames[number - 1];
+
         document.querySelectorAll("[data-block]").forEach(button => {
           button.classList.toggle(
             "selected",
             button.dataset.block === selectedBlock
           );
         });
+
         updateMessage();
       }
 
@@ -600,23 +663,24 @@
       const dt = Math.min(clock.getDelta(), 0.05);
       const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-      const move = new THREE.Vector3();
+      const movement = new THREE.Vector3();
 
-      if (pressed.has("KeyW")) move.add(forward);
-      if (pressed.has("KeyS")) move.sub(forward);
-      if (pressed.has("KeyD")) move.add(right);
-      if (pressed.has("KeyA")) move.sub(right);
+      if (pressed.has("KeyW")) movement.add(forward);
+      if (pressed.has("KeyS")) movement.sub(forward);
+      if (pressed.has("KeyD")) movement.add(right);
+      if (pressed.has("KeyA")) movement.sub(right);
 
-      if (move.lengthSq() > 0) {
-        move.normalize().multiplyScalar(5 * dt);
-        player.x += move.x;
-        player.z += move.z;
+      if (movement.lengthSq() > 0) {
+        movement.normalize().multiplyScalar(5 * dt);
+        player.x += movement.x;
+        player.z += movement.z;
       }
 
       player.vy -= 18 * dt;
       player.y += player.vy * dt;
 
-      const ground = groundAt(player.x, player.z) + 1.8;
+      const ground = groundAt(player.x, player.z) + 1.3;
+
       if (player.y <= ground) {
         player.y = ground;
         player.vy = 0;
