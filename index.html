@@ -6,548 +6,647 @@
   <title>Mycreft</title>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
+      overflow: hidden;
       background: #17212b;
       color: white;
-      font: 16px system-ui, sans-serif;
+      font: 15px system-ui, sans-serif;
     }
 
-    main {
-      width: min(960px, 100%);
-      padding: 16px;
+    #game {
+      position: fixed;
+      inset: 0;
     }
 
-    header,
-    .controls {
+    canvas { display: block; }
+
+    #ui {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    #topbar, #bottom {
+      position: absolute;
+      left: 12px;
+      right: 12px;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      justify-content: space-between;
+      gap: 8px;
       flex-wrap: wrap;
-      margin-bottom: 12px;
     }
 
-    h1 {
-      margin: 0;
-      font-size: 1.5rem;
+    #topbar { top: 12px; }
+    #bottom { bottom: 12px; justify-content: center; }
+
+    .panel {
+      padding: 9px 12px;
+      background: rgba(15, 25, 35, .82);
+      border: 1px solid #6c8799;
+      border-radius: 8px;
+      pointer-events: auto;
     }
+
+    h1 { margin: 0; font-size: 20px; }
 
     button {
-      padding: 8px 12px;
+      border: 1px solid #78909c;
+      border-radius: 6px;
+      padding: 7px 10px;
       color: white;
       background: #34495e;
-      border: 2px solid #607d8b;
-      border-radius: 6px;
       cursor: pointer;
       font: inherit;
     }
 
-    button:hover {
-      background: #45627a;
+    button:hover { background: #45627a; }
+    button.selected { outline: 2px solid #ffe082; }
+    #tools { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    #crosshair {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      font-size: 22px;
+      line-height: 18px;
+      text-shadow: 0 1px 4px #000;
     }
 
-    canvas {
-      display: block;
-      width: 100%;
-      border: 4px solid #607d8b;
-      background: #87ceeb;
-      image-rendering: pixelated;
-      touch-action: none;
+    #start {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(0, 0, 0, .4);
+      z-index: 3;
     }
 
-    .controls {
-      margin-top: 12px;
-      margin-bottom: 0;
+    #start button {
+      padding: 14px 22px;
+      font-size: 18px;
     }
 
-    .hint {
-      color: #d8e3ea;
-      font-size: 0.92rem;
+    #message {
+      position: absolute;
+      top: 58px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 12px;
+      background: rgba(15, 25, 35, .82);
+      border-radius: 6px;
     }
 
-    #inventory {
-      color: #ffe082;
-    }
-
-    .save-controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      margin-top: 12px;
-    }
-
-    #saveStatus {
-      color: #d8e3ea;
-      font-size: 0.9rem;
-    }
+    input[type="file"] { display: none; }
   </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js"
+      }
+    }
+  </script>
 </head>
 
 <body>
-  <main>
-    <header>
-      <h1 id="title">Mycreft</h1>
-      <button id="language">Deutsch (weird)</button>
-    </header>
+  <div id="game"></div>
 
-    <canvas
-      id="game"
-      width="800"
-      height="480"
-      aria-label="Mycreft block building game">
-    </canvas>
+  <div id="ui">
+    <div id="topbar">
+      <div class="panel">
+        <h1>Mycreft</h1>
+        <div id="help">WASD: move · Space: jump · Click: mine · Right-click: place · 1–4: block</div>
+      </div>
 
-    <section class="controls">
-      <span id="help" class="hint">
-        Move: A/D or ←/→ · Jump: W/↑/Space · Break: click · Place: right-click
-      </span>
-      <span id="inventory">Dirt: 0</span>
-    </section>
+      <div class="panel">
+        <button id="export">Export JSON</button>
+        <button id="copy">Copy JSON</button>
+        <button id="fileButton">Import file</button>
+        <button id="paste">Paste JSON</button>
+        <input id="file" type="file" accept=".json,application/json">
+        <div id="status"></div>
+      </div>
+    </div>
 
-    <section class="save-controls">
-      <button id="exportFile">Export JSON</button>
-      <button id="copyJson">Copy JSON</button>
-      <button id="importFileButton">Import JSON file</button>
-      <button id="pasteJson">Paste JSON</button>
-      <input id="importFile" type="file" accept=".json,application/json" hidden>
-      <span id="saveStatus" role="status"></span>
-    </section>
-  </main>
+    <div id="crosshair">+</div>
+    <div id="message">Choose a block, then click Enter World</div>
 
-  <script>
-    (() => {
-      const canvas = document.querySelector("#game");
-      const ctx = canvas.getContext("2d");
+    <div id="bottom">
+      <div id="tools" class="panel">
+        <button data-block="grass" class="selected">1 Grass</button>
+        <button data-block="dirt">2 Dirt</button>
+        <button data-block="stone">3 Stone</button>
+        <button data-block="wood">4 Wood</button>
+      </div>
+    </div>
+  </div>
 
-      const tile = 32;
-      const rows = canvas.height / tile;
+  <div id="start">
+    <button id="enter">Enter World</button>
+  </div>
 
-      const words = {
-        en: {
-          title: "Mycreft",
-          button: "Deutsch (weird)",
-          help: "Move: A/D or ←/→ · Jump: W/↑/Space · Break: click · Place: right-click",
-          dirt: "Dirt"
-        },
-        odd: {
-          title: "Mycreft",
-          button: "English",
-          help: "Gehe: A/D oder ←/→ · Springe: W/↑/Space · Breche: Klick · Setze: rechte Klick",
-          dirt: "Erde"
-        }
-      };
+  <script type="module">
+    import * as THREE from "three";
 
-      let language = "en";
-      let dirt = 0;
-      let cameraX = 0;
+    const container = document.querySelector("#game");
+    const status = document.querySelector("#status");
+    const startScreen = document.querySelector("#start");
+    const message = document.querySelector("#message");
 
-      const keys = new Set();
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 20, 52);
 
-      // Enthält Blöcke, die gesetzt oder abgebaut wurden.
-      const changedBlocks = new Map();
+    const camera = new THREE.PerspectiveCamera(
+      75,
+      innerWidth / innerHeight,
+      0.1,
+      100
+    );
 
-      const player = {
-        x: 120,
-        y: 100,
-        w: 22,
-        h: 30,
-        vx: 0,
-        vy: 0,
-        grounded: false
-      };
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
 
-      function blockKey(x, y) {
-        return `${x},${y}`;
+    scene.add(new THREE.HemisphereLight(0xd8f1ff, 0x6a5135, 2));
+
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(12, 24, 8);
+    scene.add(sun);
+
+    const materials = {
+      grass: new THREE.MeshLambertMaterial({ color: 0x62ad4a }),
+      dirt: new THREE.MeshLambertMaterial({ color: 0x8b6040 }),
+      stone: new THREE.MeshLambertMaterial({ color: 0x858585 }),
+      wood: new THREE.MeshLambertMaterial({ color: 0x956436 })
+    };
+
+    const cubeGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const raycaster = new THREE.Raycaster();
+    const center = new THREE.Vector2(0, 0);
+    const reach = 6;
+
+    // World edits: "removed" or a placed block type.
+    const edits = new Map();
+    const blockMeshes = [];
+    const blockRefs = new Map();
+
+    const player = {
+      x: 0,
+      y: 8,
+      z: 0,
+      vy: 0,
+      grounded: false
+    };
+
+    let yaw = 0;
+    let pitch = 0;
+    let selectedBlock = "grass";
+    let dirtCount = 12;
+    let lastChunkX = NaN;
+    let lastChunkZ = NaN;
+
+    const keyOf = (x, y, z) => `${x},${y},${z}`;
+
+    function terrainHeight(x, z) {
+      return Math.floor(
+        2 +
+        Math.sin(x * 0.23) * 1.2 +
+        Math.cos(z * 0.19) * 1.1 +
+        Math.sin((x + z) * 0.11) * 1.3
+      );
+    }
+
+    function blockAt(x, y, z) {
+      const key = keyOf(x, y, z);
+      if (edits.has(key)) {
+        const value = edits.get(key);
+        return value === "removed" ? null : value;
       }
 
-      // Terrain wird aus der Weltkoordinate berechnet.
-      // Dadurch kann die Welt horizontal weitergehen.
-      function groundHeight(x) {
-        return Math.floor(
-          10 +
-          Math.sin(x * 0.12) * 2 +
-          Math.sin(x * 0.035) * 3 +
-          Math.sin(x * 0.008) * 2
+      const surface = terrainHeight(x);
+      // Use z too, but keep the landscape smooth and gently rolling.
+      const height = Math.floor(
+        surface + Math.sin(z * 0.16 + x * 0.04) * 1.2
+      );
+
+      if (y > height || y < height - 3) return null;
+      if (y === height) return "grass";
+      if (y >= height - 2) return "dirt";
+      return "stone";
+    }
+
+    function clearTerrain() {
+      for (const mesh of blockMeshes) {
+        scene.remove(mesh);
+        mesh.dispose?.();
+      }
+      blockMeshes.length = 0;
+      blockRefs.clear();
+    }
+
+    function rebuildTerrain() {
+      clearTerrain();
+
+      const cx = Math.floor(player.x);
+      const cz = Math.floor(player.z);
+      const radius = 14;
+      const grouped = { grass: [], dirt: [], stone: [], wood: [] };
+
+      for (let x = cx - radius; x <= cx + radius; x++) {
+        for (let z = cz - radius; z <= cz + radius; z++) {
+          const top = Math.floor(
+            terrainHeight(x) + Math.sin(z * 0.16 + x * 0.04) * 1.2
+          );
+
+          for (let y = top - 3; y <= top; y++) {
+            const type = blockAt(x, y, z);
+            if (type) grouped[type].push({ x, y, z, key: keyOf(x, y, z) });
+          }
+        }
+      }
+
+      // Add placed blocks within the visible area.
+      for (const [key, type] of edits) {
+        if (type === "removed") continue;
+        const [x, y, z] = key.split(",").map(Number);
+
+        if (
+          Math.abs(x - cx) <= radius &&
+          Math.abs(z - cz) <= radius &&
+          grouped[type]
+        ) {
+          grouped[type].push({ x, y, z, key });
+        }
+      }
+
+      for (const [type, blocks] of Object.entries(grouped)) {
+        if (!blocks.length) continue;
+
+        const mesh = new THREE.InstancedMesh(
+          cubeGeometry,
+          materials[type],
+          blocks.length
         );
-      }
 
-      function hasBlock(x, y) {
-        if (y < 0) return false;
-        if (y >= rows) return true;
+        mesh.userData.blockRefs = blocks;
 
-        const change = changedBlocks.get(blockKey(x, y));
-
-        if (change === "removed") return false;
-        if (change === "dirt") return true;
-
-        return y >= groundHeight(x);
-      }
-
-      function drawBlock(screenX, y, isGrass) {
-        const pixelX = screenX * tile;
-        const pixelY = y * tile;
-
-        ctx.fillStyle = isGrass ? "#65b84f" : "#9a6b45";
-        ctx.fillRect(pixelX, pixelY, tile, tile);
-
-        ctx.fillStyle = isGrass ? "#4c943c" : "#755035";
-        ctx.fillRect(pixelX, pixelY + tile - 7, tile, 7);
-
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.15)";
-        ctx.strokeRect(pixelX, pixelY, tile, tile);
-      }
-
-      function draw() {
-        // Himmel
-        const sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
-        sky.addColorStop(0, "#79c9f2");
-        sky.addColorStop(1, "#c9efff");
-
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Wolken bewegen sich langsamer als die Welt.
-        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-
-        for (let i = -1; i < 6; i++) {
-          const rawX = i * 240 - cameraX * 0.25;
-          const cloudX =
-            ((rawX % (canvas.width + 120)) + canvas.width + 120) %
-            (canvas.width + 120);
-          const cloudY = 55 + (Math.abs(i) % 3) * 35;
-
-          ctx.fillRect(cloudX, cloudY, 64, 18);
-          ctx.fillRect(cloudX + 14, cloudY - 12, 30, 18);
-        }
-
-        // Zeichnet nur die Welt, die gerade sichtbar ist.
-        const firstWorldX = Math.floor(cameraX / tile);
-        const visibleColumns = Math.ceil(canvas.width / tile) + 1;
-        const cameraOffset = (cameraX % tile) / tile;
-
-        for (let screenColumn = 0; screenColumn < visibleColumns; screenColumn++) {
-          const worldX = firstWorldX + screenColumn;
-          const surfaceY = groundHeight(worldX);
-
-          for (let y = surfaceY; y < rows; y++) {
-            const change = changedBlocks.get(blockKey(worldX, y));
-
-            if (change === "removed") continue;
-
-            const isGrass = change !== "dirt" && y === surfaceY;
-
-            drawBlock(
-              screenColumn - cameraOffset,
-              y,
-              isGrass
-            );
-          }
-        }
-
-        // Spieler
-        const playerScreenX = player.x - cameraX;
-
-        ctx.fillStyle = "#e85d4a";
-        ctx.fillRect(playerScreenX, player.y, player.w, player.h);
-
-        ctx.fillStyle = "#ffd166";
-        ctx.fillRect(playerScreenX + 4, player.y + 4, 14, 10);
-
-        ctx.fillStyle = "#243447";
-        ctx.fillRect(playerScreenX + 7, player.y + 8, 3, 3);
-        ctx.fillRect(playerScreenX + 14, player.y + 8, 3, 3);
-      }
-
-      function collides(x, y) {
-        const left = Math.floor(x / tile);
-        const right = Math.floor((x + player.w - 1) / tile);
-        const top = Math.floor(y / tile);
-        const bottom = Math.floor((y + player.h - 1) / tile);
-
-        for (let blockX = left; blockX <= right; blockX++) {
-          for (let blockY = top; blockY <= bottom; blockY++) {
-            if (hasBlock(blockX, blockY)) return true;
-          }
-        }
-
-        return false;
-      }
-
-      function update() {
-        player.vx = 0;
-
-        if (keys.has("arrowleft") || keys.has("a")) {
-          player.vx = -3;
-        }
-
-        if (keys.has("arrowright") || keys.has("d")) {
-          player.vx = 3;
-        }
-
-        player.x += player.vx;
-
-        if (collides(player.x, player.y)) {
-          player.x -= player.vx;
-        }
-
-        // Gravitation und Kollision vertikal
-        player.vy += 0.45;
-        player.y += player.vy;
-        player.grounded = false;
-
-        if (collides(player.x, player.y)) {
-          if (player.vy > 0) {
-            player.grounded = true;
-          }
-
-          while (collides(player.x, player.y)) {
-            player.y -= Math.sign(player.vy);
-          }
-
-          player.vy = 0;
-        }
-
-        // Spieler zurücksetzen, wenn er aus der Welt fällt.
-        if (player.y > canvas.height) {
-          player.y = 40;
-          player.vy = 0;
-        }
-
-        // Kamera folgt dem Spieler.
-        cameraX = Math.max(0, player.x - canvas.width * 0.4);
-      }
-
-      function updateLabels() {
-        const text = words[language];
-
-        document.querySelector("#title").textContent = text.title;
-        document.querySelector("#language").textContent = text.button;
-        document.querySelector("#help").textContent = text.help;
-        document.querySelector("#inventory").textContent =
-          `${text.dirt}: ${dirt}`;
-
-        document.title = "Mycreft";
-      }
-
-      function showSaveStatus(message) {
-        document.querySelector("#saveStatus").textContent = message;
-      }
-
-      function makeSaveData() {
-        return {
-          format: "mycreft-save",
-          version: 1,
-          dirt,
-          player: {
-            x: player.x,
-            y: player.y
-          },
-          changedBlocks: Array.from(changedBlocks.entries())
-        };
-      }
-
-      function downloadJson() {
-        const json = JSON.stringify(makeSaveData(), null, 2);
-        const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-
-        link.href = url;
-        link.download = "mycreft-world.json";
-        link.click();
-
-        URL.revokeObjectURL(url);
-        showSaveStatus("JSON exported.");
-      }
-
-      async function copyJson() {
-        const json = JSON.stringify(makeSaveData(), null, 2);
-
-        try {
-          await navigator.clipboard.writeText(json);
-          showSaveStatus("JSON copied to clipboard.");
-        } catch {
-          // Fallback für Browser ohne Clipboard-Zugriff.
-          window.prompt("Copy this JSON:", json);
-        }
-      }
-
-      function importJson(jsonText) {
-        const data = JSON.parse(jsonText);
-
-        if (
-          !data ||
-          data.format !== "mycreft-save" ||
-          data.version !== 1 ||
-          !Array.isArray(data.changedBlocks) ||
-          !data.player ||
-          !Number.isFinite(data.player.x) ||
-          !Number.isFinite(data.player.y) ||
-          !Number.isFinite(data.dirt) ||
-          data.dirt < 0
-        ) {
-          throw new Error("This does not look like a valid Mycreft save.");
-        }
-
-        const newBlocks = new Map();
-
-        for (const entry of data.changedBlocks) {
-          if (!Array.isArray(entry) || entry.length !== 2) {
-            throw new Error("Invalid block entry in save file.");
-          }
-
-          const [id, value] = entry;
-
-          if (
-            typeof id !== "string" ||
-            !/^-?\d+,-?\d+$/.test(id) ||
-            !["dirt", "removed"].includes(value)
-          ) {
-            throw new Error("Invalid block data in save file.");
-          }
-
-          newBlocks.set(id, value);
-        }
-
-        // Erst nach erfolgreicher Prüfung den Spielstand ersetzen.
-        changedBlocks.clear();
-
-        for (const [id, value] of newBlocks) {
-          changedBlocks.set(id, value);
-        }
-
-        dirt = Math.floor(data.dirt);
-        player.x = Math.max(0, data.player.x);
-        player.y = data.player.y;
-        player.vx = 0;
-        player.vy = 0;
-
-        cameraX = Math.max(0, player.x - canvas.width * 0.4);
-
-        updateLabels();
-        showSaveStatus("World imported.");
-      }
-
-      function gameLoop() {
-        update();
-        draw();
-        requestAnimationFrame(gameLoop);
-      }
-
-      // Rechtsklick öffnet nicht das Browser-Menü.
-      canvas.addEventListener("contextmenu", event => {
-        event.preventDefault();
-      });
-
-      canvas.addEventListener("pointerdown", event => {
-        const rect = canvas.getBoundingClientRect();
-
-        const screenX =
-          (event.clientX - rect.left) * canvas.width / rect.width;
-        const screenY =
-          (event.clientY - rect.top) * canvas.height / rect.height;
-
-        const worldX = Math.floor((screenX + cameraX) / tile);
-        const worldY = Math.floor(screenY / tile);
-        const id = blockKey(worldX, worldY);
-
-        if (event.button === 2) {
-          // Rechtsklick: Block setzen.
-          if (dirt > 0 && !hasBlock(worldX, worldY)) {
-            changedBlocks.set(id, "dirt");
-            dirt--;
-          }
-        } else {
-          // Linksklick: Block abbauen.
-          if (hasBlock(worldX, worldY)) {
-            changedBlocks.set(id, "removed");
-            dirt++;
-          }
-        }
-
-        updateLabels();
-      });
-
-      window.addEventListener("keydown", event => {
-        const key = event.key.toLowerCase();
-        keys.add(key);
-
-        if (["arrowleft", "arrowright", "arrowup", " "].includes(key)) {
-          event.preventDefault();
-        }
-
-        if (
-          (key === "w" || key === "arrowup" || key === " ") &&
-          player.grounded
-        ) {
-          player.vy = -9;
-          player.grounded = false;
-        }
-      });
-
-      window.addEventListener("keyup", event => {
-        keys.delete(event.key.toLowerCase());
-      });
-
-      document.querySelector("#language").addEventListener("click", () => {
-        language = language === "en" ? "odd" : "en";
-        updateLabels();
-      });
-
-      // JSON-Datei herunterladen
-      document.querySelector("#exportFile").addEventListener("click", downloadJson);
-
-      // JSON in die Zwischenablage kopieren
-      document.querySelector("#copyJson").addEventListener("click", copyJson);
-
-      // JSON-Datei auswählen und importieren
-      const importFileInput = document.querySelector("#importFile");
-
-      document
-        .querySelector("#importFileButton")
-        .addEventListener("click", () => {
-          importFileInput.click();
+        const matrix = new THREE.Matrix4();
+        blocks.forEach((block, index) => {
+          matrix.makeTranslation(block.x, block.y, block.z);
+          mesh.setMatrixAt(index, matrix);
         });
 
-      importFileInput.addEventListener("change", async () => {
-        const file = importFileInput.files[0];
+        mesh.instanceMatrix.needsUpdate = true;
+        scene.add(mesh);
+        blockMeshes.push(mesh);
+        blockRefs.set(mesh.uuid, blocks);
+      }
+    }
 
-        if (!file) return;
+    function updateCamera() {
+      camera.position.set(player.x, player.y + 0.65, player.z);
+      camera.rotation.order = "YXZ";
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+    }
 
-        try {
-          importJson(await file.text());
-        } catch (error) {
-          showSaveStatus(`Import failed: ${error.message}`);
+    function playerOverlapsBlock(x, y, z) {
+      const px = player.x;
+      const py = player.y;
+      const pz = player.z;
+
+      return (
+        Math.abs(px - x) < 0.8 &&
+        py < y + 1.9 &&
+        py + 1.8 > y &&
+        Math.abs(pz - z) < 0.8
+      );
+    }
+
+    function groundAt(x, z) {
+      return Math.floor(
+        terrainHeight(Math.floor(x)) +
+        Math.sin(Math.floor(z) * 0.16 + Math.floor(x) * 0.04) * 1.2
+      ) + 0.5;
+    }
+
+    function getTarget() {
+      raycaster.setFromCamera(center, camera);
+      const hits = raycaster.intersectObjects(blockMeshes, false);
+      return hits.find(hit => hit.distance <= reach) || null;
+    }
+
+    function mineBlock() {
+      const hit = getTarget();
+      if (!hit || hit.instanceId === undefined) return;
+
+      const refs = blockRefs.get(hit.object.uuid);
+      const block = refs?.[hit.instanceId];
+      if (!block) return;
+
+      edits.set(block.key, "removed");
+      dirtCount++;
+      rebuildTerrain();
+      updateMessage();
+    }
+
+    function placeBlock() {
+      const hit = getTarget();
+      if (!hit || hit.instanceId === undefined || !hit.face) return;
+
+      const refs = blockRefs.get(hit.object.uuid);
+      const block = refs?.[hit.instanceId];
+      if (!block) return;
+
+      const normal = hit.face.normal
+        .clone()
+        .transformDirection(hit.object.matrixWorld);
+
+      const x = Math.round(block.x + normal.x);
+      const y = Math.round(block.y + normal.y);
+      const z = Math.round(block.z + normal.z);
+      const key = keyOf(x, y, z);
+
+      // No replacing existing blocks; no placing inside the player.
+      if (blockAt(x, y, z)) return;
+      if (playerOverlapsBlock(x, y, z)) return;
+
+      if (selectedBlock === "dirt" && dirtCount <= 0) {
+        showStatus("No dirt blocks left.");
+        return;
+      }
+
+      edits.set(key, selectedBlock);
+      if (selectedBlock === "dirt") dirtCount--;
+
+      rebuildTerrain();
+      updateMessage();
+    }
+
+    function updateMessage() {
+      message.textContent =
+        `Selected: ${selectedBlock} · Dirt inventory: ${dirtCount} · Click to mine, right-click to build`;
+    }
+
+    function showStatus(text) {
+      status.textContent = text;
+      setTimeout(() => {
+        if (status.textContent === text) status.textContent = "";
+      }, 3000);
+    }
+
+    function saveData() {
+      return {
+        format: "mycreft-3d-save",
+        version: 1,
+        player: { x: player.x, y: player.y, z: player.z },
+        dirtCount,
+        edits: Array.from(edits.entries())
+      };
+    }
+
+    function exportFile() {
+      const blob = new Blob(
+        [JSON.stringify(saveData(), null, 2)],
+        { type: "application/json" }
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = "mycreft-world.json";
+      link.click();
+
+      URL.revokeObjectURL(url);
+      showStatus("World exported.");
+    }
+
+    async function copySave() {
+      const text = JSON.stringify(saveData(), null, 2);
+
+      try {
+        await navigator.clipboard.writeText(text);
+        showStatus("Save copied to clipboard.");
+      } catch {
+        prompt("Copy this save JSON:", text);
+      }
+    }
+
+    function importSave(text) {
+      const data = JSON.parse(text);
+
+      if (
+        data?.format !== "mycreft-3d-save" ||
+        data.version !== 1 ||
+        !data.player ||
+        ![data.player.x, data.player.y, data.player.z].every(Number.isFinite) ||
+        !Array.isArray(data.edits) ||
+        !Number.isFinite(data.dirtCount) ||
+        data.dirtCount < 0
+      ) {
+        throw new Error("Invalid Mycreft save.");
+      }
+
+      const nextEdits = new Map();
+
+      for (const entry of data.edits) {
+        if (!Array.isArray(entry) || entry.length !== 2) {
+          throw new Error("Invalid block entry.");
         }
 
-        importFileInput.value = "";
-      });
-
-      // JSON aus der Zwischenablage einfügen
-      document.querySelector("#pasteJson").addEventListener("click", () => {
-        const json = window.prompt("Paste your Mycreft JSON here:");
-
-        if (json === null) return;
-
-        try {
-          importJson(json);
-        } catch (error) {
-          showSaveStatus(`Import failed: ${error.message}`);
+        const [key, value] = entry;
+        if (
+          typeof key !== "string" ||
+          !/^-?\d+,-?\d+,-?\d+$/.test(key) ||
+          !["removed", "grass", "dirt", "stone", "wood"].includes(value)
+        ) {
+          throw new Error("Invalid block data.");
         }
-      });
 
-      updateLabels();
-      gameLoop();
-    })();
+        nextEdits.set(key, value);
+      }
+
+      edits.clear();
+      for (const [key, value] of nextEdits) edits.set(key, value);
+
+      player.x = data.player.x;
+      player.y = data.player.y;
+      player.z = data.player.z;
+      player.vy = 0;
+      dirtCount = Math.floor(data.dirtCount);
+
+      lastChunkX = NaN;
+      lastChunkZ = NaN;
+      showStatus("World imported.");
+    }
+
+    document.querySelector("#export").addEventListener("click", exportFile);
+    document.querySelector("#copy").addEventListener("click", copySave);
+
+    const fileInput = document.querySelector("#file");
+
+    document.querySelector("#fileButton").addEventListener("click", () => {
+      fileInput.click();
+    });
+
+    fileInput.addEventListener("change", async () => {
+      if (!fileInput.files[0]) return;
+
+      try {
+        importSave(await fileInput.files[0].text());
+      } catch (error) {
+        showStatus(`Import failed: ${error.message}`);
+      }
+
+      fileInput.value = "";
+    });
+
+    document.querySelector("#paste").addEventListener("click", () => {
+      const text = prompt("Paste Mycreft save JSON:");
+
+      if (text === null) return;
+
+      try {
+        importSave(text);
+      } catch (error) {
+        showStatus(`Import failed: ${error.message}`);
+      }
+    });
+
+    document.querySelectorAll("[data-block]").forEach(button => {
+      button.addEventListener("click", () => {
+        selectedBlock = button.dataset.block;
+        document.querySelectorAll("[data-block]").forEach(item => {
+          item.classList.toggle("selected", item === button);
+        });
+        updateMessage();
+      });
+    });
+
+    document.querySelector("#enter").addEventListener("click", () => {
+      renderer.domElement.requestPointerLock();
+    });
+
+    document.addEventListener("pointerlockchange", () => {
+      startScreen.style.display =
+        document.pointerLockElement === renderer.domElement ? "none" : "grid";
+    });
+
+    document.addEventListener("mousemove", event => {
+      if (document.pointerLockElement !== renderer.domElement) return;
+
+      yaw -= event.movementX * 0.002;
+      pitch -= event.movementY * 0.002;
+      pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, pitch));
+    });
+
+    document.addEventListener("mousedown", event => {
+      if (document.pointerLockElement !== renderer.domElement) return;
+      if (event.button === 0) mineBlock();
+      if (event.button === 2) placeBlock();
+    });
+
+    document.addEventListener("contextmenu", event => event.preventDefault());
+
+    const pressed = new Set();
+
+    document.addEventListener("keydown", event => {
+      pressed.add(event.code);
+
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
+        event.preventDefault();
+      }
+
+      const number = Number(event.key);
+      const blockNames = ["grass", "dirt", "stone", "wood"];
+
+      if (number >= 1 && number <= 4) {
+        selectedBlock = blockNames[number - 1];
+        document.querySelectorAll("[data-block]").forEach(button => {
+          button.classList.toggle(
+            "selected",
+            button.dataset.block === selectedBlock
+          );
+        });
+        updateMessage();
+      }
+
+      if (event.code === "Space" && player.grounded) {
+        player.vy = 7;
+        player.grounded = false;
+      }
+    });
+
+    document.addEventListener("keyup", event => {
+      pressed.delete(event.code);
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const move = new THREE.Vector3();
+
+      if (pressed.has("KeyW")) move.add(forward);
+      if (pressed.has("KeyS")) move.sub(forward);
+      if (pressed.has("KeyD")) move.add(right);
+      if (pressed.has("KeyA")) move.sub(right);
+
+      if (move.lengthSq() > 0) {
+        move.normalize().multiplyScalar(5 * dt);
+        player.x += move.x;
+        player.z += move.z;
+      }
+
+      player.vy -= 18 * dt;
+      player.y += player.vy * dt;
+
+      const ground = groundAt(player.x, player.z) + 1.8;
+      if (player.y <= ground) {
+        player.y = ground;
+        player.vy = 0;
+        player.grounded = true;
+      }
+
+      updateCamera();
+
+      const chunkX = Math.floor(player.x / 6);
+      const chunkZ = Math.floor(player.z / 6);
+
+      if (chunkX !== lastChunkX || chunkZ !== lastChunkZ) {
+        lastChunkX = chunkX;
+        lastChunkZ = chunkZ;
+        rebuildTerrain();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    rebuildTerrain();
+    updateCamera();
+    updateMessage();
+    animate();
   </script>
 </body>
 </html>
